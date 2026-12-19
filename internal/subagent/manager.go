@@ -119,9 +119,10 @@ func (m *Manager) Spawn(ctx context.Context, agentType, task string, maxSteps in
 	notify.Emit(notify.Event{
 		Type:   "subagent:spawned",
 		Source: "subagent",
-		Payload: map[string]string{
+		Payload: map[string]any{
 			"agent_id":   sess.ID,
 			"agent_type": agentType,
+			"task":       task,
 		},
 	})
 

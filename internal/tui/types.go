@@ -68,7 +68,13 @@ type runFinishedMsg struct {
 	Err    error
 }
 
-type subagentUpdateMsg struct{}
+type taskUpdateMsg struct {
+	EventType string // "spawned" | "step" | "completed" | "error" | "killed"
+	AgentID   string
+	AgentType string
+	Task      string
+	StepCount int
+}
 
 type permissionRequestMsg struct {
 	Kind    string
@@ -148,7 +154,7 @@ type model struct {
 	showLatestDetails bool
 	subagentMgr       *subagent.Manager
 	focusAgent        string // subagent ID being viewed in detail; empty = main conversation
-	subagentIdx       int    // index of selected subagent in the fork panel
+	taskTree          *taskTree
 }
 
 type styles struct {
@@ -190,4 +196,14 @@ type styles struct {
 	inputCursor      lipgloss.Style
 	compactTitle     lipgloss.Style
 	compactBody      lipgloss.Style
+
+	treeLine     lipgloss.Style
+	treeLabel    lipgloss.Style
+	treeMeta     lipgloss.Style
+	treeSelected lipgloss.Style
+	treeNormal   lipgloss.Style
+	treeRunning  lipgloss.Style
+	treePending  lipgloss.Style
+	treeDone     lipgloss.Style
+	treeFail     lipgloss.Style
 }

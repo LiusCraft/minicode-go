@@ -19,14 +19,47 @@ func Run(cfg Config) error {
 
 	if cfg.SubagentMgr != nil {
 		m.subagentMgr = cfg.SubagentMgr
-		// Use TUI callback-based permissions so subagent requests don't deadlock on stdin
+		if m.taskTree == nil {
+			m.taskTree = newTaskTree()
+		}
+		// TUI callback-based permissions for subagents
 		subPerm := safety.NewCallbackPermissionManager(cfg.AutoApprove,
 			func(kind, summary string) error {
 				return m.requestPermission(kind, "Subagent: "+summary)
 			})
 		cfg.SubagentMgr.SetPermissions(subPerm)
-		notify.On("subagent:*", func(e notify.Event) {
-			m.emit(subagentUpdateMsg{})
+
+		notify.On("subagent:spawned", func(e notify.Event) {
+			payload, _ := e.Payload.(map[string]any)
+			agentID, _ := payload["agent_id"].(string)
+			agentType, _ := payload["agent_type"].(string)
+			task, _ := payload["task"].(string)
+			m.emit(taskUpdateMsg{
+				EventType: "spawned", AgentID: agentID,
+				AgentType: agentType, Task: task,
+			})
+		})
+		notify.On("subagent:step", func(e notify.Event) {
+			payload, _ := e.Payload.(map[string]any)
+			agentID, _ := payload["agent_id"].(string)
+			stepCount, _ := payload["step_count"].(int64)
+			m.emit(taskUpdateMsg{
+				EventType: "step", AgentID: agentID, StepCount: int(stepCount),
+			})
+		})
+		notify.On("subagent:completed", func(e notify.Event) {
+			payload, _ := e.Payload.(map[string]any)
+			agentID, _ := payload["agent_id"].(string)
+			m.emit(taskUpdateMsg{
+				EventType: "completed", AgentID: agentID,
+			})
+		})
+		notify.On("subagent:error", func(e notify.Event) {
+			payload, _ := e.Payload.(map[string]any)
+			agentID, _ := payload["agent_id"].(string)
+			m.emit(taskUpdateMsg{
+				EventType: "error", AgentID: agentID,
+			})
 		})
 	}
 
@@ -71,6 +104,7 @@ func newModel(cfg Config) *model {
 		shutdown:       make(chan struct{}),
 		initialPrompt:  strings.TrimSpace(cfg.Prompt),
 		statusText:     "Ready",
+		taskTree:       newTaskTree(),
 	}
 	inputStyles := m.inputBox.Styles()
 	inputStyles.Focused.Base = lipgloss.NewStyle().Background(lipgloss.Color("#052B33")).Foreground(lipgloss.Color("#C6D1D2"))
@@ -133,18 +167,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case permissionRequestMsg:
 		if m.pendingPermission != nil {
-			break // already waiting for user, don't overwrite
+			break
 		}
 		m.pendingPermission = &permissionPrompt{Kind: msg.Kind, Summary: msg.Summary, Reply: msg.Reply}
 		m.statusText = "Waiting for permission approval"
-		// Don't add waitExternalCmd: chain stops until user responds
-		// Next permission requests stay in channel, processed after approval
 
 	case runFinishedMsg:
 		m.finishRun(msg)
 		cmds = append(cmds, waitExternalCmd(m.externalEvents))
 
-	case subagentUpdateMsg:
+	case taskUpdateMsg:
+		m.handleTaskUpdate(msg)
 		cmds = append(cmds, waitExternalCmd(m.externalEvents))
 
 	case tea.KeyPressMsg:
@@ -184,14 +217,14 @@ func (m *model) View() tea.View {
 	rule := m.renderRule(innerWidth)
 	content := m.viewport.View()
 	composer := m.renderComposer(innerWidth)
-	subagentPanel := m.renderSubagentPanel(innerWidth)
+	taskTreeStr := m.renderTaskTreePanel(innerWidth)
 	footer := m.renderFooter(innerWidth)
 
-	bodyParts := []string{header, rule, content}
-	if subagentPanel != "" {
-		bodyParts = append(bodyParts, subagentPanel)
+	bodyParts := []string{header, rule, content, rule, composer, rule}
+	if taskTreeStr != "" {
+		bodyParts = append(bodyParts, taskTreeStr)
 	}
-	bodyParts = append(bodyParts, rule, composer, rule, footer)
+	bodyParts = append(bodyParts, footer)
 	body := lipgloss.JoinVertical(lipgloss.Left, bodyParts...)
 	body = lipgloss.NewStyle().Padding(1, 2).Background(lipgloss.Color("#052B33")).Render(body)
 	screen := lipgloss.Place(m.width, m.height, lipgloss.Left, lipgloss.Top, body, lipgloss.WithWhitespaceStyle(m.styles.screen))
@@ -219,18 +252,15 @@ func (m *model) syncLayout() {
 	header := m.renderHeader(innerWidth)
 	composer := m.renderComposer(innerWidth)
 	footer := m.renderFooter(innerWidth)
-	subagentHeight := 0
-	extraRules := 0
-	if m.subagentMgr != nil && m.focusAgent == "" {
-		agents := m.subagentMgr.Agents()
-		if len(agents) > 0 {
-			subagentHeight = len(agents) + 1
-			extraRules = 1
-		}
+
+	treeHeight := 0
+	if m.taskTree != nil && m.taskTree.Len() > 0 {
+		treeHeight = m.taskTree.Len() + 1
 	}
-	rulesHeight := 3 + extraRules
+
+	rulesHeight := 3
 	paddingHeight := 2
-	available := m.height - lipgloss.Height(header) - lipgloss.Height(composer) - lipgloss.Height(footer) - rulesHeight - paddingHeight - subagentHeight
+	available := m.height - lipgloss.Height(header) - lipgloss.Height(composer) - lipgloss.Height(footer) - rulesHeight - paddingHeight - treeHeight
 	if available < 6 {
 		available = 6
 	}
@@ -262,6 +292,25 @@ func (m *model) displayPath() string {
 		return m.config.RepoRoot
 	}
 	return "."
+}
+
+func (m *model) handleTaskUpdate(msg taskUpdateMsg) {
+	if m.taskTree == nil {
+		return
+	}
+	switch msg.EventType {
+	case "spawned":
+		label := msg.Task
+		if len(label) > 48 {
+			label = label[:48] + "..."
+		}
+		m.taskTree.UpsertChild(msg.AgentID, label, msg.AgentType)
+		m.taskTree.SetStatus(msg.AgentID, taskRunning)
+	case "step":
+		m.taskTree.SetSteps(msg.AgentID, msg.StepCount)
+	case "completed", "error":
+		m.taskTree.RemoveChild(msg.AgentID)
+	}
 }
 
 func waitExternalCmd(ch <-chan tea.Msg) tea.Cmd {

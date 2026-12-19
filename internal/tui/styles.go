@@ -51,5 +51,28 @@ func newStyles() styles {
 		inputCursor:      lipgloss.NewStyle().Background(lipgloss.Color("#C8D2D3")).Foreground(bg).Bold(true),
 		compactTitle:     lipgloss.NewStyle().Background(bg).Foreground(lipgloss.Color("#D4DDDD")).Bold(true),
 		compactBody:      lipgloss.NewStyle().Background(bg).Foreground(fg),
+
+		treeLine:     lipgloss.NewStyle().Background(bg).Foreground(lipgloss.Color("#4A7A7F")),
+		treeLabel:    lipgloss.NewStyle().Background(bg).Foreground(lipgloss.Color("#C4D1D1")),
+		treeMeta:     lipgloss.NewStyle().Background(bg).Foreground(soft),
+		treeSelected: lipgloss.NewStyle().Background(lipgloss.Color("#1A4A54")).Foreground(accent).Bold(true),
+		treeNormal:   lipgloss.NewStyle().Background(bg),
+		treeRunning:  lipgloss.NewStyle().Background(bg).Foreground(accent),
+		treePending:  lipgloss.NewStyle().Background(bg).Foreground(soft),
+		treeDone:     lipgloss.NewStyle().Background(bg).Foreground(green).Bold(true),
+		treeFail:     lipgloss.NewStyle().Background(bg).Foreground(coral).Bold(true),
+	}
+}
+
+func (s *styles) treeIcon(status taskStatus) lipgloss.Style {
+	switch status {
+	case taskRunning:
+		return s.treeRunning
+	case taskCompleted:
+		return s.treeDone
+	case taskFailed, taskKilled:
+		return s.treeFail
+	default:
+		return s.treePending
 	}
 }

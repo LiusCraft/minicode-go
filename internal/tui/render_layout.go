@@ -95,7 +95,37 @@ func (m *model) renderComposer(width int) string {
 }
 
 func (m *model) renderFooter(width int) string {
-	left := m.styles.footer.Render(filepath.Base(m.displayPath())) + m.spaceFill(1, m.styles.screenFill) + m.styles.footerAccent.Render("("+m.statusText+")")
+	left := m.styles.footer.Render(filepath.Base(m.displayPath()))
+
+	// 任务树摘要
+	if m.taskTree != nil && m.taskTree.Len() > 0 {
+		var sb strings.Builder
+		sb.WriteString("  ")
+		counts := m.taskTree.StatusCounts()
+		if n := counts[taskRunning]; n > 0 {
+			sb.WriteString(m.styles.treeRunning.Render("●" + fmt.Sprintf("%d", n)))
+			sb.WriteString(" ")
+		}
+		if n := counts[taskPending]; n > 0 {
+			sb.WriteString(m.styles.treePending.Render("○" + fmt.Sprintf("%d", n)))
+			sb.WriteString(" ")
+		}
+		if n := counts[taskFailed] + counts[taskKilled]; n > 0 {
+			sb.WriteString(m.styles.treeFail.Render("✗" + fmt.Sprintf("%d", n)))
+			sb.WriteString(" ")
+		}
+		if sel := m.taskTree.SelectedNode(); sel != nil && sel.Label != "" {
+			label := sel.Label
+			if len(label) > 14 {
+				label = label[:14] + "…"
+			}
+			sb.WriteString(m.styles.footerMuted.Render("[" + label + "]"))
+			sb.WriteString(" ")
+		}
+		left += sb.String()
+	}
+
+	left += m.spaceFill(1, m.styles.screenFill) + m.styles.footerAccent.Render("("+m.statusText+")")
 	return m.fillLine(left, width, m.styles.screenFill)
 }
 
@@ -174,35 +204,16 @@ func (m *model) renderPermissionScene(width, height int) string {
 	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, card, lipgloss.WithWhitespaceStyle(m.styles.screenFill))
 }
 
-func (m *model) renderSubagentPanel(width int) string {
-	if m.subagentMgr == nil || m.focusAgent != "" {
+func (m *model) renderTaskTreePanel(width int) string {
+	if m.taskTree == nil {
 		return ""
 	}
-	agents := m.subagentMgr.Agents()
-	if len(agents) == 0 {
+	if m.taskTree.Len() == 0 {
 		return ""
 	}
-	var sb strings.Builder
-	for i, a := range agents {
-		icon := "●"
-		switch a.Status {
-		case "completed":
-			icon = "✓"
-		case "error":
-			icon = "✗"
-		}
-		shortID := a.AgentID
-		if len(shortID) > 8 {
-			shortID = shortID[len(shortID)-8:]
-		}
-		sel := " "
-		if i == m.subagentIdx {
-			sel = "▶"
-		}
-		sb.WriteString(fmt.Sprintf(" %s%s %s [%s]  steps=%d  %dms\n",
-			sel, icon, shortID, a.AgentType, a.StepCount, a.ElapsedMillis))
-	}
-	return m.fillBlock(sb.String(), width, len(agents), m.styles.subagentFill)
+	activeID := m.focusAgent // "" = main, otherwise subagent ID
+	tree := m.taskTree.Render(width, &m.styles, activeID)
+	return m.fillBlock(tree, width, m.taskTree.Len()+1, m.styles.subagentFill)
 }
 
 func (m *model) renderSubagentDetail(width int) string {

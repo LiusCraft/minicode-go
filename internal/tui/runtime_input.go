@@ -35,10 +35,13 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "ctrl+t":
 		m.showLatestDetails = !m.showLatestDetails
 		return true, nil
+
 	case "esc":
 		if m.focusAgent != "" {
 			m.focusAgent = ""
-			m.subagentIdx = 0
+			if m.taskTree != nil {
+				m.taskTree.SelectRoot()
+			}
 			m.statusText = "Ready"
 			return true, nil
 		}
@@ -48,44 +51,51 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		return true, nil
+
 	case "pgup":
 		m.viewport.PageUp()
 		return true, nil
 	case "pgdown":
 		m.viewport.PageDown()
 		return true, nil
+
 	case "up":
 		if m.focusAgent != "" {
 			m.viewport.ScrollUp(1)
 			return true, nil
 		}
-		if m.subagentMgr != nil {
-			agents := m.subagentMgr.Agents()
-			if len(agents) > 0 {
-				if m.subagentIdx > 0 {
-					m.subagentIdx--
-				}
-				return true, nil
+		if m.taskTree != nil && m.taskTree.Len() > 0 {
+			if m.taskTree.IsRootSelected() {
+				// 已在最顶，不做操作
+			} else if m.taskTree.SelectedIdx() == 0 {
+				m.taskTree.SelectRoot()
+			} else {
+				m.taskTree.Select(m.taskTree.SelectedIdx() - 1)
 			}
+			return true, nil
 		}
 		m.viewport.ScrollUp(1)
 		return true, nil
+
 	case "down":
 		if m.focusAgent != "" {
 			m.viewport.ScrollDown(1)
 			return true, nil
 		}
-		if m.subagentMgr != nil {
-			agents := m.subagentMgr.Agents()
-			if len(agents) > 0 {
-				if m.subagentIdx < len(agents)-1 {
-					m.subagentIdx++
+		if m.taskTree != nil && m.taskTree.Len() > 0 {
+			if m.taskTree.IsRootSelected() {
+				m.taskTree.Select(0)
+			} else {
+				idx := m.taskTree.SelectedIdx()
+				if idx < m.taskTree.Len()-1 {
+					m.taskTree.Select(idx + 1)
 				}
-				return true, nil
 			}
+			return true, nil
 		}
 		m.viewport.ScrollDown(1)
 		return true, nil
+
 	case "home":
 		m.viewport.GotoTop()
 		return true, nil
@@ -98,12 +108,20 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "ctrl+j", "shift+enter", "alt+enter":
 		m.inputBox.InsertString("\n")
 		return true, nil
+
 	case "enter":
-		if m.focusAgent == "" && m.subagentMgr != nil {
-			agents := m.subagentMgr.Agents()
-			if len(agents) > 0 && m.subagentIdx < len(agents) {
-				m.focusAgent = agents[m.subagentIdx].AgentID
-				m.statusText = fmt.Sprintf("Viewing subagent %s", m.focusAgent)
+		// 输入框有内容时优先发送消息，不处理树导航
+		prompt := strings.TrimSpace(m.inputBox.Value())
+		if prompt == "" && m.focusAgent == "" && m.taskTree != nil && (m.taskTree.Len() > 0 || m.taskTree.IsRootSelected()) {
+			node := m.taskTree.SelectedNode()
+			if node != nil {
+				if node.ID == "main" {
+					m.focusAgent = ""
+					m.statusText = "Main session"
+				} else if m.subagentMgr != nil {
+					m.focusAgent = node.ID
+					m.statusText = fmt.Sprintf("Viewing subagent %s", m.focusAgent)
+				}
 				return true, nil
 			}
 		}
@@ -111,21 +129,32 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 			m.statusText = "Agent is already running"
 			return true, nil
 		}
-		prompt := strings.TrimSpace(m.inputBox.Value())
 		if prompt == "" {
 			return true, nil
 		}
 		m.resetInputBox()
 		m.startRun(prompt)
 		return true, nil
+
 	case "x":
 		if m.focusAgent != "" && m.subagentMgr != nil {
-			agentID := m.focusAgent
-			m.subagentMgr.Kill(agentID)
+			m.subagentMgr.Kill(m.focusAgent)
+			if m.taskTree != nil {
+				m.taskTree.RemoveChild(m.focusAgent)
+				m.taskTree.SelectRoot()
+			}
 			m.focusAgent = ""
-			m.subagentIdx = 0
 			m.statusText = "Subagent killed"
 			return true, nil
+		}
+		if m.taskTree != nil && !m.taskTree.IsRootSelected() {
+			node := m.taskTree.SelectedNode()
+			if node != nil && node.ID != "main" && m.subagentMgr != nil {
+				m.subagentMgr.Kill(node.ID)
+				m.taskTree.RemoveChild(node.ID)
+				m.statusText = "Subagent killed"
+				return true, nil
+			}
 		}
 		return false, nil
 	}

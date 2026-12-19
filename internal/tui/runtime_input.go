@@ -125,6 +125,16 @@ func (m *model) handleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 				return true, nil
 			}
 		}
+		// 处理 / 开头的命令
+		if strings.HasPrefix(prompt, "/") {
+			if prompt == "/status" {
+				m.resetInputBox()
+				m.showStatus()
+				return true, nil
+			}
+			m.statusText = fmt.Sprintf("Unknown command: %s", prompt)
+			return true, nil
+		}
 		if m.running {
 			m.statusText = "Agent is already running"
 			return true, nil

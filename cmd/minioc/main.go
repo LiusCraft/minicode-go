@@ -152,6 +152,7 @@ func run() int {
 			Session:     current,
 			AutoApprove: cfg.AutoApprove,
 			SubagentMgr: subagentMgr,
+			RawConfig:   cfg,
 		}); err != nil {
 			fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
 			return 1

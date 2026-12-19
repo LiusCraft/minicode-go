@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"minioc/internal/agent"
+	"minioc/internal/config"
 	"minioc/internal/llm"
 	"minioc/internal/safety"
 	"minioc/internal/session"
@@ -26,6 +27,7 @@ type Config struct {
 	Session     *session.Session
 	AutoApprove bool
 	SubagentMgr *subagent.Manager
+	RawConfig   config.Config
 }
 
 type sceneKind int
